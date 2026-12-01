@@ -1247,7 +1247,7 @@
       });
   });
 
-  window.addEventListener("hashchange", load);
+  window.addEventListener("hashchange", function () { location.reload(); });
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", load);
