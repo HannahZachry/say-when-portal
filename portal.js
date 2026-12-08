@@ -985,8 +985,8 @@
       rel.className = HIDDEN;
       rel.setAttribute("data-panel", "requests");
       rel.innerHTML = '<h2 class="portal_style-h1">Make a Request</h2>' + SPACER + (rq.form_url
-        ? '<div class="portal_style-paragraph" style="max-width:44rem;margin-bottom:0.75rem">Need a teammate to submit requests? Share the form link — it works on its own, without portal access.</div>' +
-          '<div class="flex-horizontal-1rem" style="gap:0.5rem;margin-bottom:2rem"><a class="button is-tertiary" style="font-weight:300;font-size:var(--_typography---paragraph-size--xsmall)" href="' + esc(rq.form_url) + '" target="_blank" rel="noopener">Open form in new tab</a><a role="button" href="#" data-rq-copy class="button is-tertiary" style="font-weight:300;font-size:var(--_typography---paragraph-size--xsmall)">Copy form link</a></div>'
+        ? '<div class="portal_style-paragraph" style="max-width:44rem;margin-bottom:0.75rem;font-weight:300;font-size:var(--_typography---paragraph-size--small)">Need a teammate to submit requests? Share the form link — it works on its own, without portal access.</div>' +
+          '<div class="flex-horizontal-1rem" style="gap:0.5rem;margin-bottom:2rem"><a class="button is-tertiary" href="' + esc(rq.form_url) + '" target="_blank" rel="noopener">Open form in new tab</a><a role="button" href="#" data-rq-copy class="button is-tertiary">Copy form link</a></div>'
         : "") + '<div class="layout_app-content" style="max-width:44rem"><div class="layout_app-grid"><div class="layout_foundations-wrap" style="background-color:#fff">' + (rq.form_url
         ? '<iframe class="clickup-embed clickup-dynamic-height" src="' + esc(rq.form_url) + '" width="100%" height="900" style="border:0;background:transparent" title="Design request form"></iframe>'
         : '<div class="portal_style-paragraph">The request form is coming soon.</div>') + "</div></div></div>";
