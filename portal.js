@@ -699,7 +699,9 @@
         }
         box.className = "";
         var th = 'class="portal_style-paragraph" style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;opacity:0.7"';
-        box.innerHTML = '<div style="display:flex;justify-content:space-between;gap:1rem;padding:0 0 0.5rem;margin-bottom:0.75rem;border-bottom:2px solid currentColor"><div ' + th + ">Task Name</div><div " + th + ">Date Created</div></div>" + order.map(function (k) {
+        var col = "flex:none;width:6.5rem;text-align:right;";
+        var thc = th.replace('style="', 'style="' + col);
+        box.innerHTML = '<div style="display:flex;align-items:flex-end;gap:1rem;padding:0 0 0.5rem;margin-bottom:0.75rem;border-bottom:2px solid currentColor"><div ' + th.replace('style="', 'style="flex:1;') + ">Task Name</div><div " + thc + ">Date Created</div><div " + thc + ">Due Date</div></div>" + order.map(function (k) {
           var g = groups[k];
           var c = /^#[0-9a-f]{3,8}$/i.test(g.color) ? g.color : "#87909e";
           var hx = c.length === 4 ? c.replace(/([0-9a-f])/gi, "$1$1").slice(1) : c.slice(1, 7);
@@ -711,9 +713,10 @@
             '<span class="portal_style-paragraph" style="padding:0.2rem 0.65rem;border-radius:999px;background:' + c + ';color:' + fg + ';font-size:0.8rem;text-transform:uppercase;letter-spacing:0.04em">' + esc(g.name) + "</span>" +
             '<span class="portal_style-paragraph" style="opacity:0.7">' + g.items.length + "</span></summary>" +
             g.items.map(function (t) {
-              return '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:1rem;padding:0.75rem 0;border-bottom:1px solid rgba(0,0,0,0.1)">' +
-                '<div class="portal_style-paragraph">' + esc(t.name) + "</div>" +
-                '<div class="portal_style-paragraph" style="flex:none;font-size:0.8rem;opacity:0.7;white-space:nowrap">' + day(t.created) + "</div></div>";
+              var td = '<div class="portal_style-paragraph" style="' + col + 'font-size:0.8rem;opacity:0.7;white-space:nowrap">';
+              return '<div style="display:flex;align-items:baseline;gap:1rem;padding:0.75rem 0;border-bottom:1px solid rgba(0,0,0,0.1)">' +
+                '<div class="portal_style-paragraph" style="flex:1;min-width:0">' + esc(t.name) + "</div>" +
+                td + day(t.created) + "</div>" + td + (t.due ? day(t.due) : "—") + "</div></div>";
             }).join("") +
             "</details>";
         }).join("");
