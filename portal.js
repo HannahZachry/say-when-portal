@@ -984,10 +984,28 @@
       var rel = document.createElement("div");
       rel.className = HIDDEN;
       rel.setAttribute("data-panel", "requests");
-      rel.innerHTML = '<h2 class="portal_style-h1">Make a Request</h2>' + SPACER + '<div class="layout_app-content" style="max-width:44rem"><div class="layout_app-grid"><div class="layout_foundations-wrap" style="background-color:#fff">' + (rq.form_url
+      rel.innerHTML = '<h2 class="portal_style-h1">Make a Request</h2>' + SPACER + (rq.form_url
+        ? '<div class="portal_style-paragraph" style="max-width:44rem;margin-bottom:0.75rem">Need a teammate to submit requests? Share the form link — it works on its own, without portal access.</div>' +
+          '<div class="flex-horizontal-1rem" style="gap:0.5rem;margin-bottom:2rem"><a class="button is-secondary" href="' + esc(rq.form_url) + '" target="_blank" rel="noopener">Open form in new tab</a><a role="button" href="#" data-rq-copy class="button is-secondary">Copy form link</a></div>'
+        : "") + '<div class="layout_app-content" style="max-width:44rem"><div class="layout_app-grid"><div class="layout_foundations-wrap" style="background-color:#fff">' + (rq.form_url
         ? '<iframe class="clickup-embed clickup-dynamic-height" src="' + esc(rq.form_url) + '" width="100%" height="900" style="border:0;background:transparent" title="Design request form"></iframe>'
         : '<div class="portal_style-paragraph">The request form is coming soon.</div>') + "</div></div></div>";
       host.appendChild(rel);
+      var cp = rel.querySelector("[data-rq-copy]");
+      if (cp) cp.addEventListener("click", function (e) {
+        e.preventDefault();
+        var done = function () { cp.textContent = "Link copied"; setTimeout(function () { cp.textContent = "Copy form link"; }, 2000); };
+        var fallback = function () {
+          var ta = document.createElement("textarea");
+          ta.value = rq.form_url;
+          ta.style.cssText = "position:fixed;opacity:0";
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand("copy"); done(); } catch (x) {}
+          ta.remove();
+        };
+        if (navigator.clipboard) navigator.clipboard.writeText(rq.form_url).then(done, fallback); else fallback();
+      });
       if (rq.drive_url) {
         var w9 = document.querySelector('[data-hub="w9"]') || document.querySelector('.portal_hub-item[href*="W9"]');
         if (w9) {
