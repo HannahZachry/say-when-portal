@@ -8,7 +8,8 @@
   var HTML2PDF = "https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js";
   var SAVE_DELAY = 3000;
 
-  var portal = (window.SayWhenPortal = { token: null, client: null, answers: {}, state: null });
+  var portal = (window.SayWhenPortal = { token: null, client: null, answers: {}, state: null, purchaseId: null, purchase: null });
+  var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
   function callFunction(name, body, keepalive) {
     return fetch(FUNCTIONS_URL.replace(/\/$/, "") + "/" + name, {
@@ -53,11 +54,14 @@
 
     showState("loading");
     portal.token = token;
+    var wanted = (new URLSearchParams(window.location.search).get("p") || "").toLowerCase();
 
-    callFunction("get-portal", { token: token })
+    callFunction("get-portal", UUID.test(wanted) ? { token: token, purchase_id: wanted } : { token: token })
       .then(function (data) {
         portal.client = data.client || null;
         portal.answers = data.answers || {};
+        portal.purchaseId = data.purchase_id || null;
+        portal.purchase = (data.purchases || []).filter(function (p) { return p.id === portal.purchaseId; })[0] || null;
         fillClient(portal.client);
         showState(data.state || "invalid");
         document.dispatchEvent(new CustomEvent("portal:ready", { detail: data }));
@@ -362,7 +366,7 @@
           var str = JSON.stringify(data);
           if (f.snap[s.id] === str) return;
           jobs.push(
-            callFunction("save-answers", { token: portal.token, form: f.id, section_id: s.id, data: data }, keepalive).then(function () {
+            callFunction("save-answers", { token: portal.token, purchase_id: portal.purchaseId, form: f.id, section_id: s.id, data: data }, keepalive).then(function () {
               f.snap[s.id] = str;
               portal.answers[s.id] = data;
             })
@@ -413,7 +417,7 @@
         return pdfBase64(f).catch(function () { return ""; });
       })
       .then(function (pdf) {
-        var body = { token: portal.token, form: f.id, finish: true, qa: toMarkdown(itemsOf(f)) };
+        var body = { token: portal.token, purchase_id: portal.purchaseId, form: f.id, finish: true, qa: toMarkdown(itemsOf(f)) };
         if (pdf) body.pdf = pdf;
         return callFunction("save-answers", body);
       })
@@ -920,7 +924,7 @@
             (x.rationale ? '<div class="portal_style-paragraph">' + esc(x.rationale) + "</div>" : "") +
             (kw.length ? '<div class="portal_style-paragraph"><strong>Keywords:</strong> ' + esc(kw.join(", ")) + "</div>" : "");
           card.querySelector("input").addEventListener("change", function () {
-            choiceP = callFunction("save-logo-choice", { token: portal.token, option_id: x.id }).catch(function () {});
+            choiceP = callFunction("save-logo-choice", { token: portal.token, purchase_id: portal.purchaseId, option_id: x.id }).catch(function () {});
           });
           list.appendChild(card);
         });
@@ -933,7 +937,7 @@
         nw.querySelector("[data-logo-clear]").addEventListener("click", function (e) {
           e.preventDefault();
           list.querySelectorAll("input").forEach(function (r) { r.checked = false; });
-          choiceP = callFunction("save-logo-choice", { token: portal.token, clear: true }).catch(function () {});
+          choiceP = callFunction("save-logo-choice", { token: portal.token, purchase_id: portal.purchaseId, clear: true }).catch(function () {});
         });
         F.logos = {
           id: "logos", title: "Logo Options", root: logo, snap: {}, quiet: true, update: function () {},
@@ -1059,10 +1063,73 @@
     if (firstId) route(firstId);
   }
 
+  /* ---------- purchases nav: each project purchase holds its own forms ---------- */
+  function purchaseUrl(id) {
+    return window.location.pathname + "?p=" + encodeURIComponent(id) + window.location.hash;
+  }
+  function purchaseTitle(row, p, brand) {
+    var t = row.querySelector("[data-hub-title]");
+    if (!t) return;
+    var pkg = p.name + (p.addons && p.addons.length ? " + " + p.addons.join(", ") : "");
+    t.innerHTML = brand
+      ? esc(brand) + '<div class="portal_style-paragraph is-light" style="font-weight:300;margin-top:0.25rem">' + esc(pkg) + "</div>"
+      : esc(pkg);
+  }
+  function purchaseNav(d) {
+    var list = document.querySelector('[data-hub-list="purchases"]');
+    var purchases = d.purchases || [];
+    if (!list || !purchases.length) return;
+    if (!document.getElementById("pn-style")) {
+      var st = document.createElement("style");
+      st.id = "pn-style";
+      st.textContent = "[data-purchase-link]{cursor:pointer}[data-purchase-link]:hover [data-hub-title]{text-decoration:underline}" +
+        ".purchase_nested{display:flex;flex-direction:column;padding-left:1rem;margin:0.5rem 0 1rem;border-left:2px solid currentColor}";
+      document.head.appendChild(st);
+    }
+    var rows = [].slice.call(list.children).filter(function (el) { return el.classList.contains("portal_hub-item"); });
+    var currentRow = null;
+    rows.forEach(function (row, i) {
+      var p = purchases[i];
+      if (!p) return;
+      row.setAttribute("data-purchase-id", p.id);
+      purchaseTitle(row, p, p.brand);
+      if (p.id === portal.purchaseId) {
+        currentRow = row;
+        row.classList.add("is-active");
+        row.setAttribute("aria-current", "true");
+      } else if (p.project) {
+        row.setAttribute("data-purchase-link", "");
+        row.setAttribute("role", "link");
+        row.tabIndex = 0;
+        var go = function () { saveDirty(true); window.location.assign(purchaseUrl(p.id)); };
+        row.addEventListener("click", go);
+        row.addEventListener("keydown", function (e) { if (e.key === "Enter") go(); });
+      }
+    });
+    if (!currentRow) return;
+    var ids = ["workbook", "logos", "website"].concat(Object.keys(F).filter(function (k) { return k.indexOf("addon-") === 0; }));
+    var items = ids.map(function (id) { return document.querySelector('.portal_hub-item[data-tab="' + id + '"]'); })
+      .filter(function (el) { return el && !el.classList.contains(HIDDEN); });
+    if (!items.length) return;
+    var nest = document.createElement("div");
+    nest.className = "purchase_nested";
+    items.forEach(function (el) { nest.appendChild(el); });
+    currentRow.parentNode.insertBefore(nest, currentRow.nextSibling);
+    var brandInput = document.querySelector('[data-panel="workbook"] [name="Brand-Name"], [data-panel="workbook"] #Brand-Name');
+    if (brandInput && portal.purchase) {
+      brandInput.addEventListener("input", function () {
+        purchaseTitle(currentRow, portal.purchase, brandInput.value.trim());
+      });
+    }
+  }
+
   document.addEventListener("portal:ready", function (e) {
     var d = e.detail || {};
     if (portal.state === "invalid" || portal.state === "error") return;
-    if (!built) setup(d);
+    if (!built) {
+      setup(d);
+      setTimeout(function () { purchaseNav(d); }, 0);
+    }
     ORDER.forEach(function (id) {
       var f = F[id];
       populate(f, portal.answers);
@@ -1079,6 +1146,10 @@
 
   /* ---------- PDF + export ---------- */
   function txt(el) { return el.textContent.replace(/\s+/g, " ").trim(); }
+  function currentBrand() {
+    var input = document.querySelector('[data-panel="workbook"] [name="Brand-Name"], [data-panel="workbook"] #Brand-Name');
+    return (input && input.value.trim()) || (portal.purchase && portal.purchase.brand) || "";
+  }
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
@@ -1182,8 +1253,9 @@
       ".pdf-break{page-break-before:always;break-before:page;height:0}" +
       "</style>";
     var name = (portal.client && portal.client.name) || "";
+    var brand = currentBrand();
     var h = css + '<div class="p"><p class="sub">Say When Design Studio</p><h1>' + esc(f.title) + "</h1>";
-    h += '<p class="sub">' + (name ? esc(name) + "<br>" : "") + "Completed " +
+    h += '<p class="sub">' + (brand ? "<strong>" + esc(brand) + "</strong><br>" : "") + (name ? esc(name) + "<br>" : "") + "Completed " +
       new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }) + "</p>";
     var first = true;
     var items = itemsOf(f);
@@ -1256,7 +1328,7 @@
     btn.textContent = "Preparing your PDF...";
     loadPdfLib()
       .then(function () {
-        var slug = ((portal.client && portal.client.name) || "client").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+        var slug = (currentBrand() || (portal.client && portal.client.name) || "client").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
         return window.html2pdf().set(pdfOptions(f.title.replace(/\s+/g, "-") + "-" + slug + ".pdf", 0.95)).from(pdfDoc(f)).save();
       })
       .catch(function () {
