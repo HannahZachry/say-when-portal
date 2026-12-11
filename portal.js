@@ -1090,9 +1090,11 @@
         ".purchase_arrow{grid-column:2;grid-row:1/span 2;color:var(--_color-modes---bg)}" +
         "[data-purchase-link]{cursor:pointer}[data-purchase-link] [data-hub-title]{color:var(--_color-modes---bg-accent-1)}" +
         "[data-purchase-link]:hover .purchase_brand{text-decoration:underline}" +
-        ".purchase_nested{display:flex;flex-direction:column;gap:2px;margin:.75rem 0 .5rem;padding-top:.625rem;border-top:1px solid var(--_color-modes---button-bg)}" +
+        ".purchase_group{display:flex;flex-direction:column;margin:0 -.625rem;padding:.75rem .625rem .625rem;border-radius:.5rem;background-color:var(--_color-modes---input-accent)}" +
+        ".purchase_group>.purchase_row{padding-bottom:0}" +
+        ".purchase_nested{display:flex;flex-direction:column;gap:2px;margin-top:.75rem}" +
         ".purchase_nested .portal_hub-item{flex-wrap:wrap;align-items:baseline;justify-content:space-between;column-gap:.5rem;row-gap:0;padding:.4375rem .625rem;border-radius:.375rem;text-decoration:none;transition:background-color .2s}" +
-        ".purchase_nested .portal_hub-item:hover{background-color:var(--_color-modes---input-accent)}" +
+        ".purchase_nested .portal_hub-item:hover{background-color:var(--_color-modes---bg-accent-3)}" +
         ".purchase_nested .portal_style-nav-item{flex:0 1 auto;min-width:0;font-size:var(--_typography---paragraph-size--xsmall);font-weight:400;line-height:125%}" +
         ".purchase_nested .portal_style-paragraph{flex:none;margin:0;font-size:var(--_typography---paragraph-size--2xsmall);font-weight:300;line-height:125%;color:var(--_color-modes---bg);white-space:nowrap}" +
         ".purchase_nested .portal_hub-item.is-active{background-color:var(--_color-modes---bg);color:var(--_color-modes---text)}" +
@@ -1127,6 +1129,10 @@
       }
     });
     if (!currentRow) return;
+    var group = document.createElement("div");
+    group.className = "purchase_group";
+    currentRow.parentNode.insertBefore(group, currentRow);
+    group.appendChild(currentRow);
     var ids = ["workbook", "logos", "website"].concat(Object.keys(F).filter(function (k) { return k.indexOf("addon-") === 0; }));
     var items = ids.map(function (id) { return document.querySelector('.portal_hub-item[data-tab="' + id + '"]'); })
       .filter(function (el) { return el && !el.classList.contains(HIDDEN); });
@@ -1134,7 +1140,7 @@
     var nest = document.createElement("div");
     nest.className = "purchase_nested";
     items.forEach(function (el) { nest.appendChild(el); });
-    currentRow.parentNode.insertBefore(nest, currentRow.nextSibling);
+    group.appendChild(nest);
     var brandInput = document.querySelector('[data-panel="workbook"] [name="Brand-Name"], [data-panel="workbook"] #Brand-Name');
     if (brandInput && portal.purchase) {
       brandInput.addEventListener("input", function () {
