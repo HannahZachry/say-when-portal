@@ -1074,6 +1074,17 @@
     t.innerHTML = '<span class="purchase_brand">' + esc(brand || pkg) + "</span>" +
       (brand ? '<span class="purchase_pkg">' + esc(pkg) + "</span>" : "");
   }
+  function nestUnder(row, items) {
+    var group = document.createElement("div");
+    group.className = "purchase_group";
+    row.parentNode.insertBefore(group, row);
+    group.appendChild(row);
+    if (!items.length) return;
+    var nest = document.createElement("div");
+    nest.className = "purchase_nested";
+    items.forEach(function (el) { nest.appendChild(el); });
+    group.appendChild(nest);
+  }
   function purchaseNav(d) {
     var list = document.querySelector('[data-hub-list="purchases"]');
     var purchases = d.purchases || [];
@@ -1128,19 +1139,20 @@
         row.addEventListener("keydown", function (e) { if (e.key === "Enter") go(); });
       }
     });
-    if (!currentRow) return;
-    var group = document.createElement("div");
-    group.className = "purchase_group";
-    currentRow.parentNode.insertBefore(group, currentRow);
-    group.appendChild(currentRow);
-    var ids = ["workbook", "logos", "website"].concat(Object.keys(F).filter(function (k) { return k.indexOf("addon-") === 0; }));
-    var items = ids.map(function (id) { return document.querySelector('.portal_hub-item[data-tab="' + id + '"]'); })
+    var planRow = null;
+    if (d.requests) {
+      rows.forEach(function (row, i) {
+        var p = purchases[i];
+        if (!planRow && p && !p.project && p.paid_at === d.requests.since) planRow = row;
+      });
+    }
+    var rqItems = ["requests", "all-requests"].map(function (id) { return document.querySelector('.portal_hub-item[data-tab="' + id + '"]'); })
       .filter(function (el) { return el && !el.classList.contains(HIDDEN); });
-    if (!items.length) return;
-    var nest = document.createElement("div");
-    nest.className = "purchase_nested";
-    items.forEach(function (el) { nest.appendChild(el); });
-    group.appendChild(nest);
+    if (planRow) nestUnder(planRow, rqItems);
+    if (!currentRow) return;
+    var ids = ["workbook", "logos", "website"].concat(Object.keys(F).filter(function (k) { return k.indexOf("addon-") === 0; }));
+    nestUnder(currentRow, ids.map(function (id) { return document.querySelector('.portal_hub-item[data-tab="' + id + '"]'); })
+      .filter(function (el) { return el && !el.classList.contains(HIDDEN); }));
     var brandInput = document.querySelector('[data-panel="workbook"] [name="Brand-Name"], [data-panel="workbook"] #Brand-Name');
     if (brandInput && portal.purchase) {
       brandInput.addEventListener("input", function () {
