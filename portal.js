@@ -1231,7 +1231,8 @@
   function purchaseTitle(row, p, brand) {
     var t = row.querySelector("[data-hub-title]");
     if (!t) return;
-    var pkg = p.name + (p.addons && p.addons.length ? " + " + p.addons.join(", ") : "");
+    var n = (p.addons || []).length;
+    var pkg = p.name + (n ? " + " + n + " Add-On" + (n > 1 ? "s" : "") : "");
     t.innerHTML = '<span class="purchase_brand">' + esc(brand || pkg) + "</span>" +
       (brand ? '<span class="purchase_pkg">' + esc(pkg) + "</span>" : "");
   }
@@ -1256,7 +1257,7 @@
       st.textContent =
         ".purchase_row{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:.5rem;row-gap:0;align-items:start}" +
         ".purchase_row>*{grid-column:1}" +
-        ".purchase_row [data-hub-title]{display:block;font-family:var(--_typography---display);font-weight:400;font-size:var(--_typography---heading-size--xsmall);line-height:100%;letter-spacing:0}" +
+        ".purchase_row [data-hub-title]{display:block;font-family:var(--_typography---default);font-weight:700;font-size:var(--_typography---heading-size--xsmall);line-height:100%;letter-spacing:0}" +
         ".purchase_row .purchase_pkg{display:block;margin-top:.375rem;font-family:var(--_typography---default);font-size:var(--_typography---paragraph-size--2xsmall);font-weight:400;line-height:135%;color:var(--_color-modes---bg)}" +
         ".purchase_row [data-hub-meta]{margin:0;font-size:var(--_typography---paragraph-size--2xsmall);font-weight:300;line-height:135%;color:var(--_color-modes---bg)}" +
         ".purchase_arrow{grid-column:2;grid-row:1/span 2;color:var(--_color-modes---bg)}" +
