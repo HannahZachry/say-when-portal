@@ -1071,9 +1071,8 @@
     var t = row.querySelector("[data-hub-title]");
     if (!t) return;
     var pkg = p.name + (p.addons && p.addons.length ? " + " + p.addons.join(", ") : "");
-    t.innerHTML = brand
-      ? esc(brand) + '<div class="portal_style-paragraph is-light" style="font-weight:300;margin-top:0.25rem">' + esc(pkg) + "</div>"
-      : esc(pkg);
+    t.innerHTML = '<span class="purchase_brand">' + esc(brand || pkg) + "</span>" +
+      (brand ? '<span class="purchase_pkg">' + esc(pkg) + "</span>" : "");
   }
   function purchaseNav(d) {
     var list = document.querySelector('[data-hub-list="purchases"]');
@@ -1082,8 +1081,23 @@
     if (!document.getElementById("pn-style")) {
       var st = document.createElement("style");
       st.id = "pn-style";
-      st.textContent = "[data-purchase-link]{cursor:pointer}[data-purchase-link]:hover [data-hub-title]{text-decoration:underline}" +
-        ".purchase_nested{display:flex;flex-direction:column;padding-left:1rem;margin:0.5rem 0 1rem;border-left:2px solid currentColor}";
+      st.textContent =
+        ".purchase_row{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:.5rem;row-gap:0;align-items:start}" +
+        ".purchase_row>*{grid-column:1}" +
+        ".purchase_row [data-hub-title]{display:block;font-family:var(--_typography---display);font-weight:400;font-size:var(--_typography---heading-size--xsmall);line-height:100%;letter-spacing:0}" +
+        ".purchase_row .purchase_pkg{display:block;margin-top:.375rem;font-family:var(--_typography---default);font-size:var(--_typography---paragraph-size--2xsmall);font-weight:400;line-height:135%;color:var(--brand-bluey--b5)}" +
+        ".purchase_row [data-hub-meta]{margin:0;font-size:var(--_typography---paragraph-size--2xsmall);font-weight:300;line-height:135%;color:var(--brand-bluey--b5)}" +
+        ".purchase_arrow{grid-column:2;grid-row:1/span 2;color:var(--brand-bluey--b5)}" +
+        "[data-purchase-link]{cursor:pointer}[data-purchase-link] [data-hub-title]{color:var(--brand-bluey--b6)}" +
+        "[data-purchase-link]:hover .purchase_brand{text-decoration:underline}" +
+        ".purchase_nested{display:flex;flex-direction:column;gap:2px;margin:.75rem 0 .5rem;padding-top:.625rem;border-top:1px solid var(--brand-bluey--b4)}" +
+        ".purchase_nested .portal_hub-item{flex-wrap:nowrap;align-items:baseline;gap:.5rem;padding:.4375rem .625rem;border-radius:.375rem;text-decoration:none;transition:background-color .2s}" +
+        ".purchase_nested .portal_hub-item:hover{background-color:var(--brand-bluey--b2)}" +
+        ".purchase_nested .portal_style-nav-item{font-size:var(--_typography---paragraph-size--xsmall);font-weight:400;line-height:125%}" +
+        ".purchase_nested .portal_style-paragraph{flex:none;margin:0;font-size:var(--_typography---paragraph-size--2xsmall);font-weight:300;line-height:125%;color:var(--brand-bluey--b5);white-space:nowrap}" +
+        ".purchase_nested .portal_hub-item.is-active{background-color:var(--brand-bluey--b5);color:var(--brand-bluey--b1)}" +
+        ".purchase_nested .portal_hub-item.is-active .portal_style-nav-item{font-weight:700}" +
+        ".purchase_nested .portal_hub-item.is-active .portal_style-paragraph{font-weight:600;color:var(--brand-bluey--b1)}";
       document.head.appendChild(st);
     }
     var rows = [].slice.call(list.children).filter(function (el) { return el.classList.contains("portal_hub-item"); });
@@ -1092,6 +1106,7 @@
       var p = purchases[i];
       if (!p) return;
       row.setAttribute("data-purchase-id", p.id);
+      row.classList.add("purchase_row");
       purchaseTitle(row, p, p.brand);
       if (p.id === portal.purchaseId) {
         currentRow = row;
@@ -1101,6 +1116,11 @@
         row.setAttribute("data-purchase-link", "");
         row.setAttribute("role", "link");
         row.tabIndex = 0;
+        var ar = document.createElement("span");
+        ar.className = "purchase_arrow";
+        ar.setAttribute("aria-hidden", "true");
+        ar.innerHTML = arrowSvg(ARROWS["\u2192"]);
+        row.appendChild(ar);
         var go = function () { saveDirty(true); window.location.assign(purchaseUrl(p.id)); };
         row.addEventListener("click", go);
         row.addEventListener("keydown", function (e) { if (e.key === "Enter") go(); });
