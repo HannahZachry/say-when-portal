@@ -106,7 +106,7 @@
   /* ---------- form definitions ---------- */
   function q(t, k, l, o) { o = o || {}; o.t = t; o.k = k; o.l = l; return o; }
   var YN = ["Yes", "No"];
-  var CARD_FEATURES = ["Name", "Pronouns", "Title", "Department", "Office Phone", "Cell Phone", "Email address", "Website", "Street Address / maps link", "Social Media handles (1-3)", "Slogan/Motto/Closing Phrase", "Meeting Link", "Disclaimer text"];
+  var CARD_FEATURES = ["Name", "Pronouns", "Title", "Department", "Office Phone", "Cell Phone", "Email address", "Website", "Street Address / maps link", "Social Media handles (1-3)", "Slogan/Motto/Closing Phrase", "Meeting Link", "Disclaimer text", "Headshot or photo", "Appointment reminder", "QR code"];
 
   var WEB = [
     { id: "web-technical", title: "Technical", steps: [
@@ -115,7 +115,11 @@
         q("url", "web-domain-link", "If you own a domain, please add the link here", { opt: 1 }),
         q("text", "web-domain-provider", "If you own a domain, please list your provider", { opt: 1 })
       ] },
-      { q: [q("long", "web-seats", "You get 3 user seats for editing the site. For each person you'd like to add, list their email below:", { opt: 1 })] }
+      { q: [q("long", "web-seats", "You get 3 user seats for editing the site. For each person you'd like to add, list their email below:", { opt: 1 })] },
+      { q: [
+        q("check", "web-visitor-actions", "What should visitors do on your site?", { o: ["Buy", "Book", "Contact you", "Join your newsletter", "Donate", "Download something"] }),
+        q("text", "web-visitor-other", "Something else?", { x: "Anything visitors should do that isn't listed above", opt: 1 })
+      ] }
     ] },
     { id: "web-goals", title: "Goals", steps: [
       { q: [
@@ -174,50 +178,152 @@
     ] }
   ];
 
-  function addon(title, qs) {
-    return { title: title, sub: "Add-on form", sections: [{ id: null, title: title, single: true, steps: [{ q: qs }] }] };
+  function addon(title, qs, unit) {
+    return { title: title, sub: "Add-on form", unit: unit, sections: [{ id: null, title: title, single: true, steps: [{ q: qs }] }] };
   }
+  var SIG_FEATURES = CARD_FEATURES.filter(function (f) { return f !== "Headshot or photo"; }).map(function (f) { return f === "Social Media handles (1-3)" ? "Social Media Links (1-3)" : f; });
   var FORMS = {
     website: { title: "Website Foundations", sub: "Workbook", sections: WEB },
-    "addon-presentation-templates": addon("Presentation Templates", [
-      q("text", "pt-link", "Share a link to the presentation template you'd like to be re-designed. You may share multiple smaller presentations, or one large deck. The limit is 100 slides in total.")
+    "addon-extra-logo-options": addon("Extra Logo Option", [
+      q("long", "eo-explore", "What should this logo option explore that your Brand Foundations answers don't already cover?", { each: 1 }),
+      q("long", "eo-inspiration", "Are there any inspiration images you'd like to share?", { x: "Add links to images or a shared folder.", opt: 1 }),
+      q("long", "eo-details", "Are there any other details you'd like to share?", { opt: 1 })
+    ], "Logo option"),
+    "addon-sub-brands": addon("Sub-Brand Design", [
+      q("text", "sb-name", "Sub-brand name", { each: 1 }),
+      q("long", "sb-about", "What is it, and who is it for?", { each: 1 }),
+      q("long", "sb-notes", "Anything you'd like me to know?", { opt: 1 })
+    ], "Sub-brand"),
+    "addon-brand-messaging": addon("Brand Messaging & Voice Guide", [
+      q("long", "bm-remember", "What are the 3 things you most want people to remember about you?"),
+      q("text", "bm-never", "3 words your brand should never sound like"),
+      q("url", "bm-voice", "Writing that sounds like you, or a brand whose voice you admire", { opt: 1 }),
+      q("long", "bm-phrases", "Taglines, phrases, or words you already use", { opt: 1 })
     ]),
-    "addon-social-media-kit": addon("Social Media Kit", [
-      q("text", "sm-platforms", "You may choose up to 3 platforms for this kit. Which would you like templates for?"),
-      q("yn", "sm-canva", "Would you like these made in Canva?")
+    "addon-website-copywriting": addon("Website Copywriting", [
+      q("long", "wc-pages", "Which pages need copy?", { x: "List one page per line, up to the number you purchased. Add links to any content you'd like each page to include." }),
+      q("url", "wc-current", "Link to your current site or any existing copy", { opt: 1 }),
+      q("select", "wc-level", "Preferred reading level", { o: ["Youth (kids & teens)", "Everyday (general public, grade 6-8)", "Professional (business readers, grade 9-12)", "Expert (industry terms welcome)"] }),
+      q("long", "wc-terms", "Search terms you'd like to be found for", { x: "Not sure what to list? Take a look at a few competitor sites. What words and phrases start to stand out?" }),
+      q("long", "wc-avoid", "Words or phrases to avoid", { x: "What words tend to mislead your audience or cause confusion?" })
     ]),
-    "addon-newsletter-integration": addon("Newsletter Integration", [
-      q("yn", "nl-running", "Do you currently have a newsletter running?"),
-      q("text", "nl-platform", "Which platform do you use, or which have you chosen?", { x: "If you're not sure, consider Kit, Beehive, Ghost, Mailchimp, or HubSpot. Each one has its pros and cons. Then tell me which one you've chosen.", opt: 1 })
+    "addon-additional-pages": addon("Additional Website Pages", [
+      q("long", "ap-pages", "For each extra page: its name and what it's for", { x: "One per line" }),
+      q("select", "ap-copy", "Who's providing the copy?", { o: ["I'll provide it", "I want Hannah to do my Website Copywriting", "Reuse content from my current site"] }),
+      q("url", "ap-link", "Link to content or example pages", { opt: 1 })
+    ]),
+    "addon-booking-integration": addon("Booking Integration", [
+      q("select", "bk-tool", "Which booking tool do you use?", { o: ["Calendly", "Acuity", "Square", "Cal.com", "HoneyBook", "Dubsado", "Other", "I need a recommendation"] }),
+      q("yn", "bk-ready", "Is your account already set up with services and availability?"),
+      q("url", "bk-link", "Your booking link", { opt: 1 })
+    ]),
+    "addon-seo-analytics": addon("GA4 + Search Console Setup", [
+      q("yn", "ga-has", "Do you already have Google Analytics?"),
+      q("yn", "gsc-has", "Do you already have Google Search Console?"),
+      q("text", "ga-email", "Google account email that should own these")
+    ]),
+    "addon-blog": addon("Blog", [
+      q("yn", "bl-have", "Do you already have a blog?"),
+      q("url", "bl-link", "Share a link if yes", { opt: 1, show: ["bl-have", "Yes"] }),
+      q("check", "bl-features", "What features would you like me to include in your new blog?", { o: ["#tags for search / filter / sort", "Authored By label", "File downloads", "Time to read article", "Progress fill bar (top or bottom)", "Sponsored ad spots"] }),
+      q("select", "bl-authors", "Who will write posts?", { o: ["Just me", "A few authors", "Guest authors too"] }),
+      q("long", "bl-categories", "Categories to start with", { x: "What #tags would you like to use? These might also be keywords you wish to rank for.", opt: 1 }),
+      q("text", "bl-migrate", "Should existing posts move over? About how many?", { opt: 1 })
     ]),
     "addon-ecommerce": addon("eCommerce", [
       q("text", "ec-sell", "What do you sell?"),
       q("yn", "ec-shop", "Do you currently have a shop online?"),
-      q("url", "ec-link", "Share a link if yes", { opt: 1 }),
-      q("long", "ec-products", "List each product with a description, price, and link to an image. Or, add a link to a spreadsheet or document where this information already lives.")
+      q("url", "ec-link", "Share a link if yes", { opt: 1, show: ["ec-shop", "Yes"] }),
+      q("check", "ec-fulfill", "How will orders be fulfilled?", { o: ["Shipping", "Local pickup", "Digital download", "Service / appointment", "Print on Demand service"] }),
+      q("select", "ec-pay", "How do you take payments?", { o: ["Stripe", "PayPal", "Square", "Not set up yet"] }),
+      q("long", "ec-products", "List each product with a description, price, and link to an image. Or, add a link to a spreadsheet or document where this information already lives."),
+      q("long", "ec-variants", "Do any products have variants?", { x: "Sizes, colors, etc.", opt: 1 })
     ]),
-    "addon-blog": addon("Blog", [
-      q("yn", "bl-have", "Do you already have a blog?"),
-      q("url", "bl-link", "Share a link if yes", { opt: 1 }),
-      q("check", "bl-features", "What features would you like me to include in your new blog?", { o: ["#tags for search / filter / sort", "Authored By label", "File downloads", "Time to read article", "Progress fill bar (top or bottom)", "Sponsored ad spots"] })
+    "addon-newsletter-integration": addon("Newsletter Integration", [
+      q("yn", "nl-running", "Do you currently have a newsletter running?"),
+      q("text", "nl-platform", "Which platform do you use, or which have you chosen?", { x: "If you're not sure, consider Kit, Flodesk, Beehiiv, Ghost, Mailchimp, or HubSpot.", opt: 1 }),
+      q("check", "nl-where", "Where should the signup form appear?", { o: ["Footer", "Pop-up", "Its own page", "End of blog posts"] }),
+      q("yn", "nl-freebie", "Will you offer a freebie for signing up?", { opt: 1 }),
+      q("long", "nl-thanks", "What would you like to include on a 'Thank You' page?", { x: "This is where people are redirected after completing the signup.", opt: 1 })
     ]),
+    "addon-lead-magnet": addon("Lead Magnet Design", [
+      q("select", "lm-type", "What kind of lead magnet?", { o: ["Checklist", "Guide / eBook", "Worksheet", "Template", "Workbook", "Other"], each: 1 }),
+      q("text", "lm-title", "Title and topic", { each: 1 }),
+      q("yn", "lm-existing", "Do you have existing materials or copy you'd like me to use?", { each: 1 }),
+      q("long", "lm-draft", "Please share or include a link to your draft or outline", { opt: 1, each: 1, show: ["lm-existing", "Yes"] }),
+      q("select", "lm-format", "How would you like to receive this file?", { o: ["Printable PDF", "Digital Form Fillable or Clickable PDF", "Canva File + Link"], each: 1 })
+    ], "Lead magnet"),
+    "addon-newsletter-template": addon("Email Newsletter Template", [
+      q("select", "nt-platform", "Which email platform do you prefer?", { o: ["Kit", "Mailchimp", "Beehiiv", "Flodesk", "Klaviyo", "HubSpot", "Other"] }),
+      q("text", "nt-other", "If other, please share which", { opt: 1, show: ["nt-platform", "Other"] }),
+      q("select", "nt-count", "How many newsletters do you have?", { o: ["1", "2", "3", "4", "5", "6"] }),
+      q("select", "nt-freq", "How often would you like to send this newsletter?", { o: ["Daily", "Weekly", "Bi-Weekly", "Monthly", "Bi-Monthly", "Quarterly"], each: 1 }),
+      q("check", "nt-sections", "Consider what sort of sections the newsletter might include. Choose all that appeal to you:", { o: ["Featured article", "Recent posts", "Product/Service spotlight", "Events", "Testimonials", "Stories from your audience", "Stories from your brand", "A recommendation", "Behind the scenes", "An interview", "Candid photos", "A supporting attachment or downloadable"], each: 1 }),
+      q("url", "nt-inspo", "Any inspiration you'd like to share? Perhaps a newsletter you like the look or sound of?", { opt: 1, each: 1 })
+    ], "Newsletter template"),
     "addon-business-cards": addon("Business Card Template", [
-      q("select", "bc-shape", "Card shape", { o: ["Rectangle", "Square"] }),
-      q("check", "bc-features", "What features would you like to include?", { o: CARD_FEATURES })
+      q("check", "bc-features", "What features would you like to include?", { o: CARD_FEATURES }),
+      q("long", "bc-shared", "Please share details for the bits that appear on every person's card.", { opt: 1, echo: "bc-features" }),
+      q("long", "bc-people", "Names, titles, and info for each person who needs a card", { x: "Or link to a spreadsheet", opt: 1 }),
+      q("select", "bc-printer", "Do you have a preferred printer?", { o: ["Moo", "Jukebox", "Local printer", "No"], opt: 1 })
     ]),
     "addon-email-signatures": addon("Email Signature Template", [
-      q("select", "es-format", "Signature format", { o: ["HTML (plain styling - clickable links)", "PNG (brand styling - no clickable links)"] }),
-      q("check", "es-features", "What features would you like to include?", { o: CARD_FEATURES.map(function (f) { return f === "Social Media handles (1-3)" ? "Social Media Links (1-3)" : f; }) })
-    ])
+      q("select", "es-app", "Which email app do you use?", { o: ["Gmail", "Outlook", "Apple Mail", "Other"] }),
+      q("select", "es-format", "Signature format", { o: ["HTML (plain styling - clickable links)", "PNG (brand styling - no clickable links)", "Both HTML + PNG (+$50, invoiced separately)"], hide: ["es-app", "Outlook", [0, 2]], x: "Outlook supports PNG signatures only." }),
+      q("check", "es-features", "What features would you like to include?", { o: SIG_FEATURES }),
+      q("long", "es-people", "Names, titles, and info for each person who needs a signature", { x: "Or link to a spreadsheet", opt: 1 }),
+      q("yn", "es-headshot", "Include a headshot?", { opt: 1 }),
+      q("text", "es-count", "How many people need a signature?", { opt: 1 })
+    ]),
+    "addon-social-media-kit": addon("Social Media Kit", [
+      q("check", "sm-platforms", "You may choose up to 3 platforms. Which would you like templates for?", { o: ["Instagram", "Facebook", "LinkedIn", "TikTok", "Pinterest", "YouTube", "Threads"], max: 3 }),
+      q("yn", "sm-canva", "Would you like these made in Canva?"),
+      q("text", "sm-canva-email", "Canva account email to share with", { opt: 1, show: ["sm-canva", "Yes"] }),
+      q("check", "sm-posts", "What kinds of posts do you (or will you) make most?", { o: ["Quotes", "Announcements", "Promos / sales", "Carousels", "Stories", "Profile & cover images"] })
+    ]),
+    "addon-presentation-templates": addon("Presentation Templates", [
+      q("select", "pt-software", "Which software do you prefer?", { o: ["PowerPoint", "Keynote", "Google Slides", "Canva"] }),
+      q("text", "pt-link", "Share a link to the presentation you'd like to be re-designed. You may share multiple smaller presentations, or one large deck. The limit is 100 slides in total.", { each: 1 }),
+      q("text", "pt-title", "What's the title of the presentation?", { opt: 1, each: 1 }),
+      q("long", "pt-purpose", "Write 1-2 sentences describing the purpose of the presentation.", { opt: 1, each: 1 }),
+      q("long", "pt-cta", "What is the final call to action?", { x: "ex. Book now; send questions to info@email.com; take a specific action; thank you", opt: 1, each: 1 })
+    ], "Presentation")
   };
+
+  /* Repeats each-questions once per unit bought (keys get -2, -3... after the first). */
+  function expand(cfg, n) {
+    if (!cfg.unit) return cfg;
+    var qs = cfg.sections[0].steps[0].q, out = [], i = 0;
+    while (i < qs.length) {
+      if (!qs[i].each) { out.push(qs[i]); i++; continue; }
+      var group = [];
+      while (i < qs.length && qs[i].each) group.push(qs[i++]);
+      var keys = group.map(function (x) { return x.k; });
+      for (var u = 1; u <= n; u++) {
+        var sfx = u === 1 ? "" : "-" + u;
+        if (n > 1) out.push({ t: "head", l: cfg.unit + " " + u });
+        group.forEach(function (x) {
+          var c = {};
+          Object.keys(x).forEach(function (k) { c[k] = x[k]; });
+          c.k = x.k + sfx;
+          if (x.show && keys.indexOf(x.show[0]) > -1) c.show = [x.show[0] + sfx, x.show[1]];
+          out.push(c);
+        });
+      }
+    }
+    return { title: cfg.title, sub: cfg.sub, sections: [{ id: null, title: cfg.title, single: true, steps: [{ q: out }] }] };
+  }
   var SPACER = '<div data-wf--spacer--variant="base" class="spacer"></div>';
 
   /* ---------- form rendering ---------- */
   function field(x) {
+    if (x.t === "head") return '<div class="portal_style-h4">' + esc(x.l) + "</div>";
     var id = x.k, req = x.opt ? "" : " required";
     var a = ' id="' + id + '" name="' + id + '" data-name="' + id + '"' + req;
-    var h = '<div class="data-step-question"><div class="form_label">' + esc(x.l) + "</div>";
+    var cond = (x.show ? ' data-show="' + esc(x.show.join("|")) + '"' : "") + (x.hide ? ' data-hide-opts="' + esc(x.hide[0] + "|" + x.hide[1] + "|" + x.hide[2].join(",")) + '"' : "") + (x.max ? ' data-max="' + x.max + '"' : "");
+    var h = '<div class="data-step-question"' + cond + '><div class="form_label">' + esc(x.l) + "</div>";
     if (x.x) h += '<div class="form_label helper">' + esc(x.x) + "</div>";
+    if (x.echo) h += '<div class="form_label helper" data-echo="' + esc(x.echo) + '"></div>';
     if (x.t === "long") h += '<textarea class="form_input is-text-area w-input" maxlength="5000"' + a + ' autocorrect="on" spellcheck="true"></textarea>';
     else if (x.t === "text" || x.t === "url") h += '<input class="form_input w-input" maxlength="256" type="' + (x.t === "url" ? "url" : "text") + '" placeholder="' + (x.t === "url" ? "https://" : "") + '"' + a + ' autocorrect="on" spellcheck="true">';
     else if (x.t === "select") {
@@ -315,7 +421,7 @@
     fields(sec).forEach(function (el) {
       var t = (el.type || "").toLowerCase();
       var k = key(el);
-      if (!k) return;
+      if (!k || el.disabled) return;
       if (t === "checkbox") {
         if (el.checked) checked.push(k);
       } else if (t === "radio") {
@@ -507,7 +613,7 @@
       var byKey = [];
       sec.querySelectorAll("input, textarea, select").forEach(function (el) {
         var type = (el.type || "").toLowerCase();
-        if (type === "submit" || type === "hidden" || type === "button") return;
+        if (type === "submit" || type === "hidden" || type === "button" || el.disabled) return;
         var k;
         if (type === "radio") k = "r:" + el.name;
         else if (type === "checkbox") k = el.closest(".checkbox-group") || (el.closest(".w-checkbox") || el).parentElement;
@@ -585,8 +691,62 @@
       form.addEventListener("change", f.update);
       form.addEventListener("blur", function (e) { if (e.target.type === "url") fixUrl(e.target); }, true);
     }
+    logic(root);
     show(0, 0, false);
     f.update();
+  }
+
+  /* Show-if questions, hidden dropdown options, echo of picks, max checkboxes. */
+  function valueOf(root, k) {
+    var el = root.querySelector('[name="' + k + '"]:checked') || root.querySelector('#' + CSS.escape(k));
+    return el ? el.value : "";
+  }
+  function logic(root) {
+    var shows = [].slice.call(root.querySelectorAll("[data-show]"));
+    var hides = [].slice.call(root.querySelectorAll("[data-hide-opts]"));
+    var echoes = [].slice.call(root.querySelectorAll("[data-echo]"));
+    var maxes = [].slice.call(root.querySelectorAll("[data-max]"));
+    if (!shows.length && !hides.length && !echoes.length && !maxes.length) return;
+    function run() {
+      shows.forEach(function (w) {
+        var c = w.getAttribute("data-show").split("|");
+        var on = valueOf(root, c[0]) === c[1];
+        w.classList.toggle(HIDDEN, !on);
+        w.querySelectorAll("input, textarea, select").forEach(function (el) { el.disabled = !on; });
+      });
+      hides.forEach(function (w) {
+        var c = w.getAttribute("data-hide-opts").split("|");
+        var off = valueOf(root, c[0]) === c[1];
+        var idx = c[2].split(",").map(Number);
+        var sel = w.querySelector("select");
+        var real = [].filter.call(sel.options, function (o) { return o.value !== ""; });
+        real.forEach(function (o, i) {
+          var gone = off && idx.indexOf(i) > -1;
+          o.hidden = gone;
+          o.disabled = gone;
+          if (gone && o.selected) sel.value = "";
+        });
+      });
+      echoes.forEach(function (e) {
+        var grp = root.querySelector('[id^="' + e.getAttribute("data-echo") + '-"]');
+        var box = grp && grp.closest(".checkbox-group");
+        var picked = box ? [].filter.call(box.querySelectorAll("input:checked"), function (c) { return true; }).map(function (c) { return c.getAttribute("data-name"); }) : [];
+        e.textContent = picked.length ? "You picked: " + picked.join(", ") : "";
+      });
+      maxes.forEach(function (w) {
+        var max = +w.getAttribute("data-max");
+        var boxes = [].slice.call(w.querySelectorAll('input[type="checkbox"]'));
+        var full = boxes.filter(function (b) { return b.checked; }).length >= max;
+        boxes.forEach(function (b) {
+          b.disabled = full && !b.checked;
+          var lab = b.closest("label");
+          if (lab) lab.style.opacity = b.disabled ? "0.4" : "";
+        });
+      });
+    }
+    root.addEventListener("change", run);
+    root.addEventListener("portal:logic", run);
+    run();
   }
 
   document.addEventListener(
@@ -977,6 +1137,7 @@
       var el = document.createElement("div");
       el.className = HIDDEN;
       el.setAttribute("data-panel", id);
+      cfg = expand(cfg, Math.max(1, (d.qty || {})[id.replace(/^addon-/, "")] || 1));
       el.innerHTML = panelHtml(id, cfg);
       host.appendChild(el);
       P[id] = [el];
@@ -1210,7 +1371,7 @@
         chosen = null;
       }
       sec.querySelectorAll(".portal_style-h3, .portal_style-h4, .form_label, .portal_style-paragraph, .scale-row, [data-style-picks], input, textarea, select").forEach(function (el) {
-        if (el.closest('[data-style-step], [data-wb-step="cover"]')) return;
+        if (el.closest('[data-style-step], [data-wb-step="cover"], .data-step-question.is-hidden')) return;
         if (el.hasAttribute("data-style-picks")) {
           flush();
           var pk = styleCards.picks ? styleCards.picks() : { love: [], dislike: [] };
