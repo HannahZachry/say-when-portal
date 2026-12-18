@@ -8,7 +8,8 @@
   var HTML2PDF = "https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js";
   var SAVE_DELAY = 3000;
 
-  var portal = (window.SayWhenPortal = { token: null, client: null, answers: {}, state: null });
+  var portal = (window.SayWhenPortal = { token: null, client: null, answers: {}, state: null, purchaseId: null, purchase: null });
+  var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
   function callFunction(name, body, keepalive) {
     return fetch(FUNCTIONS_URL.replace(/\/$/, "") + "/" + name, {
@@ -53,11 +54,14 @@
 
     showState("loading");
     portal.token = token;
+    var wanted = (new URLSearchParams(window.location.search).get("p") || "").toLowerCase();
 
-    callFunction("get-portal", { token: token })
+    callFunction("get-portal", UUID.test(wanted) ? { token: token, purchase_id: wanted } : { token: token })
       .then(function (data) {
         portal.client = data.client || null;
         portal.answers = data.answers || {};
+        portal.purchaseId = data.purchase_id || null;
+        portal.purchase = (data.purchases || []).filter(function (p) { return p.id === portal.purchaseId; })[0] || null;
         fillClient(portal.client);
         showState(data.state || "invalid");
         document.dispatchEvent(new CustomEvent("portal:ready", { detail: data }));
@@ -102,7 +106,7 @@
   /* ---------- form definitions ---------- */
   function q(t, k, l, o) { o = o || {}; o.t = t; o.k = k; o.l = l; return o; }
   var YN = ["Yes", "No"];
-  var CARD_FEATURES = ["Name", "Pronouns", "Title", "Department", "Office Phone", "Cell Phone", "Email address", "Website", "Street Address / maps link", "Social Media handles (1-3)", "Slogan/Motto/Closing Phrase", "Meeting Link", "Disclaimer text"];
+  var CARD_FEATURES = ["Name", "Pronouns", "Title", "Department", "Office Phone", "Cell Phone", "Email address", "Website", "Street Address / maps link", "Social Media handles (1-3)", "Slogan/Motto/Closing Phrase", "Meeting Link", "Disclaimer text", "Headshot or photo", "Appointment reminder", "QR code"];
 
   var WEB = [
     { id: "web-technical", title: "Technical", steps: [
@@ -111,7 +115,11 @@
         q("url", "web-domain-link", "If you own a domain, please add the link here", { opt: 1 }),
         q("text", "web-domain-provider", "If you own a domain, please list your provider", { opt: 1 })
       ] },
-      { q: [q("long", "web-seats", "You get 3 user seats for editing the site. For each person you'd like to add, list their email below:", { opt: 1 })] }
+      { q: [q("long", "web-seats", "You get 3 user seats for editing the site. For each person you'd like to add, list their email below:", { opt: 1 })] },
+      { q: [
+        q("check", "web-visitor-actions", "What should visitors do on your site?", { o: ["Buy", "Book", "Contact you", "Join your newsletter", "Donate", "Download something"] }),
+        q("text", "web-visitor-other", "Something else?", { x: "Anything visitors should do that isn't listed above", opt: 1 })
+      ] }
     ] },
     { id: "web-goals", title: "Goals", steps: [
       { q: [
@@ -170,50 +178,152 @@
     ] }
   ];
 
-  function addon(title, qs) {
-    return { title: title, sub: "Add-on form", sections: [{ id: null, title: title, single: true, steps: [{ q: qs }] }] };
+  function addon(title, qs, unit) {
+    return { title: title, sub: "Add-on form", unit: unit, sections: [{ id: null, title: title, single: true, steps: [{ q: qs }] }] };
   }
+  var SIG_FEATURES = CARD_FEATURES.filter(function (f) { return f !== "Headshot or photo"; }).map(function (f) { return f === "Social Media handles (1-3)" ? "Social Media Links (1-3)" : f; });
   var FORMS = {
     website: { title: "Website Foundations", sub: "Workbook", sections: WEB },
-    "addon-presentation-templates": addon("Presentation Templates", [
-      q("text", "pt-link", "Share a link to the presentation template you'd like to be re-designed. You may share multiple smaller presentations, or one large deck. The limit is 100 slides in total.")
+    "addon-extra-logo-options": addon("Extra Logo Option", [
+      q("long", "eo-explore", "What should this logo option explore that your Brand Foundations answers don't already cover?", { each: 1 }),
+      q("long", "eo-inspiration", "Are there any inspiration images you'd like to share?", { x: "Add links to images or a shared folder.", opt: 1 }),
+      q("long", "eo-details", "Are there any other details you'd like to share?", { opt: 1 })
+    ], "Logo option"),
+    "addon-sub-brands": addon("Sub-Brand Design", [
+      q("text", "sb-name", "Sub-brand name", { each: 1 }),
+      q("long", "sb-about", "What is it, and who is it for?", { each: 1 }),
+      q("long", "sb-notes", "Anything you'd like me to know?", { opt: 1 })
+    ], "Sub-brand"),
+    "addon-brand-messaging": addon("Brand Messaging & Voice Guide", [
+      q("long", "bm-remember", "What are the 3 things you most want people to remember about you?"),
+      q("text", "bm-never", "3 words your brand should never sound like"),
+      q("url", "bm-voice", "Writing that sounds like you, or a brand whose voice you admire", { opt: 1 }),
+      q("long", "bm-phrases", "Taglines, phrases, or words you already use", { opt: 1 })
     ]),
-    "addon-social-media-kit": addon("Social Media Kit", [
-      q("text", "sm-platforms", "You may choose up to 3 platforms for this kit. Which would you like templates for?"),
-      q("yn", "sm-canva", "Would you like these made in Canva?")
+    "addon-website-copywriting": addon("Website Copywriting", [
+      q("long", "wc-pages", "Which pages need copy?", { x: "List one page per line, up to the number you purchased. Add links to any content you'd like each page to include." }),
+      q("url", "wc-current", "Link to your current site or any existing copy", { opt: 1 }),
+      q("select", "wc-level", "Preferred reading level", { o: ["Youth (kids & teens)", "Everyday (general public, grade 6-8)", "Professional (business readers, grade 9-12)", "Expert (industry terms welcome)"] }),
+      q("long", "wc-terms", "Search terms you'd like to be found for", { x: "Not sure what to list? Take a look at a few competitor sites. What words and phrases start to stand out?" }),
+      q("long", "wc-avoid", "Words or phrases to avoid", { x: "What words tend to mislead your audience or cause confusion?" })
     ]),
-    "addon-newsletter-integration": addon("Newsletter Integration", [
-      q("yn", "nl-running", "Do you currently have a newsletter running?"),
-      q("text", "nl-platform", "Which platform do you use, or which have you chosen?", { x: "If you're not sure, consider Kit, Beehive, Ghost, Mailchimp, or HubSpot. Each one has its pros and cons. Then tell me which one you've chosen.", opt: 1 })
+    "addon-additional-pages": addon("Additional Website Pages", [
+      q("long", "ap-pages", "For each extra page: its name and what it's for", { x: "One per line" }),
+      q("select", "ap-copy", "Who's providing the copy?", { o: ["I'll provide it", "I want Hannah to do my Website Copywriting", "Reuse content from my current site"] }),
+      q("url", "ap-link", "Link to content or example pages", { opt: 1 })
+    ]),
+    "addon-booking-integration": addon("Booking Integration", [
+      q("select", "bk-tool", "Which booking tool do you use?", { o: ["Calendly", "Acuity", "Square", "Cal.com", "HoneyBook", "Dubsado", "Other", "I need a recommendation"] }),
+      q("yn", "bk-ready", "Is your account already set up with services and availability?"),
+      q("url", "bk-link", "Your booking link", { opt: 1 })
+    ]),
+    "addon-seo-analytics": addon("GA4 + Search Console Setup", [
+      q("yn", "ga-has", "Do you already have Google Analytics?"),
+      q("yn", "gsc-has", "Do you already have Google Search Console?"),
+      q("text", "ga-email", "Google account email that should own these")
+    ]),
+    "addon-blog": addon("Blog", [
+      q("yn", "bl-have", "Do you already have a blog?"),
+      q("url", "bl-link", "Share a link if yes", { opt: 1, show: ["bl-have", "Yes"] }),
+      q("check", "bl-features", "What features would you like me to include in your new blog?", { o: ["#tags for search / filter / sort", "Authored By label", "File downloads", "Time to read article", "Progress fill bar (top or bottom)", "Sponsored ad spots"] }),
+      q("select", "bl-authors", "Who will write posts?", { o: ["Just me", "A few authors", "Guest authors too"] }),
+      q("long", "bl-categories", "Categories to start with", { x: "What #tags would you like to use? These might also be keywords you wish to rank for.", opt: 1 }),
+      q("text", "bl-migrate", "Should existing posts move over? About how many?", { opt: 1 })
     ]),
     "addon-ecommerce": addon("eCommerce", [
       q("text", "ec-sell", "What do you sell?"),
       q("yn", "ec-shop", "Do you currently have a shop online?"),
-      q("url", "ec-link", "Share a link if yes", { opt: 1 }),
-      q("long", "ec-products", "List each product with a description, price, and link to an image. Or, add a link to a spreadsheet or document where this information already lives.")
+      q("url", "ec-link", "Share a link if yes", { opt: 1, show: ["ec-shop", "Yes"] }),
+      q("check", "ec-fulfill", "How will orders be fulfilled?", { o: ["Shipping", "Local pickup", "Digital download", "Service / appointment", "Print on Demand service"] }),
+      q("select", "ec-pay", "How do you take payments?", { o: ["Stripe", "PayPal", "Square", "Not set up yet"] }),
+      q("long", "ec-products", "List each product with a description, price, and link to an image. Or, add a link to a spreadsheet or document where this information already lives."),
+      q("long", "ec-variants", "Do any products have variants?", { x: "Sizes, colors, etc.", opt: 1 })
     ]),
-    "addon-blog": addon("Blog", [
-      q("yn", "bl-have", "Do you already have a blog?"),
-      q("url", "bl-link", "Share a link if yes", { opt: 1 }),
-      q("check", "bl-features", "What features would you like me to include in your new blog?", { o: ["#tags for search / filter / sort", "Authored By label", "File downloads", "Time to read article", "Progress fill bar (top or bottom)", "Sponsored ad spots"] })
+    "addon-newsletter-integration": addon("Newsletter Integration", [
+      q("yn", "nl-running", "Do you currently have a newsletter running?"),
+      q("text", "nl-platform", "Which platform do you use, or which have you chosen?", { x: "If you're not sure, consider Kit, Flodesk, Beehiiv, Ghost, Mailchimp, or HubSpot.", opt: 1 }),
+      q("check", "nl-where", "Where should the signup form appear?", { o: ["Footer", "Pop-up", "Its own page", "End of blog posts"] }),
+      q("yn", "nl-freebie", "Will you offer a freebie for signing up?", { opt: 1 }),
+      q("long", "nl-thanks", "What would you like to include on a 'Thank You' page?", { x: "This is where people are redirected after completing the signup.", opt: 1 })
     ]),
+    "addon-lead-magnet": addon("Lead Magnet Design", [
+      q("select", "lm-type", "What kind of lead magnet?", { o: ["Checklist", "Guide / eBook", "Worksheet", "Template", "Workbook", "Other"], each: 1 }),
+      q("text", "lm-title", "Title and topic", { each: 1 }),
+      q("yn", "lm-existing", "Do you have existing materials or copy you'd like me to use?", { each: 1 }),
+      q("long", "lm-draft", "Please share or include a link to your draft or outline", { opt: 1, each: 1, show: ["lm-existing", "Yes"] }),
+      q("select", "lm-format", "How would you like to receive this file?", { o: ["Printable PDF", "Digital Form Fillable or Clickable PDF", "Canva File + Link"], each: 1 })
+    ], "Lead magnet"),
+    "addon-newsletter-template": addon("Email Newsletter Template", [
+      q("select", "nt-platform", "Which email platform do you prefer?", { o: ["Kit", "Mailchimp", "Beehiiv", "Flodesk", "Klaviyo", "HubSpot", "Other"] }),
+      q("text", "nt-other", "If other, please share which", { opt: 1, show: ["nt-platform", "Other"] }),
+      q("select", "nt-count", "How many newsletters do you have?", { o: ["1", "2", "3", "4", "5", "6"] }),
+      q("select", "nt-freq", "How often would you like to send this newsletter?", { o: ["Daily", "Weekly", "Bi-Weekly", "Monthly", "Bi-Monthly", "Quarterly"], each: 1 }),
+      q("check", "nt-sections", "Consider what sort of sections the newsletter might include. Choose all that appeal to you:", { o: ["Featured article", "Recent posts", "Product/Service spotlight", "Events", "Testimonials", "Stories from your audience", "Stories from your brand", "A recommendation", "Behind the scenes", "An interview", "Candid photos", "A supporting attachment or downloadable"], each: 1 }),
+      q("url", "nt-inspo", "Any inspiration you'd like to share? Perhaps a newsletter you like the look or sound of?", { opt: 1, each: 1 })
+    ], "Newsletter template"),
     "addon-business-cards": addon("Business Card Template", [
-      q("select", "bc-shape", "Card shape", { o: ["Rectangle", "Square"] }),
-      q("check", "bc-features", "What features would you like to include?", { o: CARD_FEATURES })
+      q("check", "bc-features", "What features would you like to include?", { o: CARD_FEATURES }),
+      q("long", "bc-shared", "Please share details for the bits that appear on every person's card.", { opt: 1, echo: "bc-features" }),
+      q("long", "bc-people", "Names, titles, and info for each person who needs a card", { x: "Or link to a spreadsheet", opt: 1 }),
+      q("select", "bc-printer", "Do you have a preferred printer?", { o: ["Moo", "Jukebox", "Local printer", "No"], opt: 1 })
     ]),
     "addon-email-signatures": addon("Email Signature Template", [
-      q("select", "es-format", "Signature format", { o: ["HTML (plain styling - clickable links)", "PNG (brand styling - no clickable links)"] }),
-      q("check", "es-features", "What features would you like to include?", { o: CARD_FEATURES.map(function (f) { return f === "Social Media handles (1-3)" ? "Social Media Links (1-3)" : f; }) })
-    ])
+      q("select", "es-app", "Which email app do you use?", { o: ["Gmail", "Outlook", "Apple Mail", "Other"] }),
+      q("select", "es-format", "Signature format", { o: ["HTML (plain styling - clickable links)", "PNG (brand styling - no clickable links)", "Both HTML + PNG (+$50, invoiced separately)"], hide: ["es-app", "Outlook", [0, 2]], x: "Outlook supports PNG signatures only." }),
+      q("check", "es-features", "What features would you like to include?", { o: SIG_FEATURES }),
+      q("long", "es-people", "Names, titles, and info for each person who needs a signature", { x: "Or link to a spreadsheet", opt: 1 }),
+      q("yn", "es-headshot", "Include a headshot?", { opt: 1 }),
+      q("text", "es-count", "How many people need a signature?", { opt: 1 })
+    ]),
+    "addon-social-media-kit": addon("Social Media Kit", [
+      q("check", "sm-platforms", "You may choose up to 3 platforms. Which would you like templates for?", { o: ["Instagram", "Facebook", "LinkedIn", "TikTok", "Pinterest", "YouTube", "Threads"], max: 3 }),
+      q("yn", "sm-canva", "Would you like these made in Canva?"),
+      q("text", "sm-canva-email", "Canva account email to share with", { opt: 1, show: ["sm-canva", "Yes"] }),
+      q("check", "sm-posts", "What kinds of posts do you (or will you) make most?", { o: ["Quotes", "Announcements", "Promos / sales", "Carousels", "Stories", "Profile & cover images"] })
+    ]),
+    "addon-presentation-templates": addon("Presentation Templates", [
+      q("select", "pt-software", "Which software do you prefer?", { o: ["PowerPoint", "Keynote", "Google Slides", "Canva"] }),
+      q("text", "pt-link", "Share a link to the presentation you'd like to be re-designed. You may share multiple smaller presentations, or one large deck. The limit is 100 slides in total.", { each: 1 }),
+      q("text", "pt-title", "What's the title of the presentation?", { opt: 1, each: 1 }),
+      q("long", "pt-purpose", "Write 1-2 sentences describing the purpose of the presentation.", { opt: 1, each: 1 }),
+      q("long", "pt-cta", "What is the final call to action?", { x: "ex. Book now; send questions to info@email.com; take a specific action; thank you", opt: 1, each: 1 })
+    ], "Presentation")
   };
+
+  /* Repeats each-questions once per unit bought (keys get -2, -3... after the first). */
+  function expand(cfg, n) {
+    if (!cfg.unit) return cfg;
+    var qs = cfg.sections[0].steps[0].q, out = [], i = 0;
+    while (i < qs.length) {
+      if (!qs[i].each) { out.push(qs[i]); i++; continue; }
+      var group = [];
+      while (i < qs.length && qs[i].each) group.push(qs[i++]);
+      var keys = group.map(function (x) { return x.k; });
+      for (var u = 1; u <= n; u++) {
+        var sfx = u === 1 ? "" : "-" + u;
+        if (n > 1) out.push({ t: "head", l: cfg.unit + " " + u });
+        group.forEach(function (x) {
+          var c = {};
+          Object.keys(x).forEach(function (k) { c[k] = x[k]; });
+          c.k = x.k + sfx;
+          if (x.show && keys.indexOf(x.show[0]) > -1) c.show = [x.show[0] + sfx, x.show[1]];
+          out.push(c);
+        });
+      }
+    }
+    return { title: cfg.title, sub: cfg.sub, sections: [{ id: null, title: cfg.title, single: true, steps: [{ q: out }] }] };
+  }
   var SPACER = '<div data-wf--spacer--variant="base" class="spacer"></div>';
 
   /* ---------- form rendering ---------- */
   function field(x) {
+    if (x.t === "head") return '<div class="portal_style-h4">' + esc(x.l) + "</div>";
     var id = x.k, req = x.opt ? "" : " required";
     var a = ' id="' + id + '" name="' + id + '" data-name="' + id + '"' + req;
-    var h = '<div class="data-step-question"><div class="form_label">' + esc(x.l) + "</div>";
+    var cond = (x.show ? ' data-show="' + esc(x.show.join("|")) + '"' : "") + (x.hide ? ' data-hide-opts="' + esc(x.hide[0] + "|" + x.hide[1] + "|" + x.hide[2].join(",")) + '"' : "") + (x.max ? ' data-max="' + x.max + '"' : "");
+    var h = '<div class="data-step-question"' + cond + '><div class="form_label">' + esc(x.l) + "</div>";
     if (x.x) h += '<div class="form_label helper">' + esc(x.x) + "</div>";
+    if (x.echo) h += '<div class="form_label helper" data-echo="' + esc(x.echo) + '"></div>';
     if (x.t === "long") h += '<textarea class="form_input is-text-area w-input" maxlength="5000"' + a + ' autocorrect="on" spellcheck="true"></textarea>';
     else if (x.t === "text" || x.t === "url") h += '<input class="form_input w-input" maxlength="256" type="' + (x.t === "url" ? "url" : "text") + '" placeholder="' + (x.t === "url" ? "https://" : "") + '"' + a + ' autocorrect="on" spellcheck="true">';
     else if (x.t === "select") {
@@ -311,7 +421,7 @@
     fields(sec).forEach(function (el) {
       var t = (el.type || "").toLowerCase();
       var k = key(el);
-      if (!k) return;
+      if (!k || el.disabled) return;
       if (t === "checkbox") {
         if (el.checked) checked.push(k);
       } else if (t === "radio") {
@@ -362,7 +472,7 @@
           var str = JSON.stringify(data);
           if (f.snap[s.id] === str) return;
           jobs.push(
-            callFunction("save-answers", { token: portal.token, form: f.id, section_id: s.id, data: data }, keepalive).then(function () {
+            callFunction("save-answers", { token: portal.token, purchase_id: portal.purchaseId, form: f.id, section_id: s.id, data: data }, keepalive).then(function () {
               f.snap[s.id] = str;
               portal.answers[s.id] = data;
             })
@@ -413,7 +523,7 @@
         return pdfBase64(f).catch(function () { return ""; });
       })
       .then(function (pdf) {
-        var body = { token: portal.token, form: f.id, finish: true, qa: toMarkdown(itemsOf(f)) };
+        var body = { token: portal.token, purchase_id: portal.purchaseId, form: f.id, finish: true, qa: toMarkdown(itemsOf(f)) };
         if (pdf) body.pdf = pdf;
         return callFunction("save-answers", body);
       })
@@ -433,6 +543,13 @@
 
   function engine(f) {
     var root = f.root;
+    root.querySelectorAll("select").forEach(function (sel) {
+      if ([].some.call(sel.options, function (o) { return o.value === ""; })) return;
+      var ph = new Option("Select one", "");
+      ph.disabled = true;
+      sel.insertBefore(ph, sel.firstChild);
+      sel.selectedIndex = 0;
+    });
     var navItems = {};
     root.querySelectorAll("[data-nav]").forEach(function (n) { navItems[n.getAttribute("data-nav")] = n; });
     f.sections = [].slice.call(root.querySelectorAll("[data-section]")).map(function (el) {
@@ -496,7 +613,7 @@
       var byKey = [];
       sec.querySelectorAll("input, textarea, select").forEach(function (el) {
         var type = (el.type || "").toLowerCase();
-        if (type === "submit" || type === "hidden" || type === "button") return;
+        if (type === "submit" || type === "hidden" || type === "button" || el.disabled) return;
         var k;
         if (type === "radio") k = "r:" + el.name;
         else if (type === "checkbox") k = el.closest(".checkbox-group") || (el.closest(".w-checkbox") || el).parentElement;
@@ -574,8 +691,62 @@
       form.addEventListener("change", f.update);
       form.addEventListener("blur", function (e) { if (e.target.type === "url") fixUrl(e.target); }, true);
     }
+    logic(root);
     show(0, 0, false);
     f.update();
+  }
+
+  /* Show-if questions, hidden dropdown options, echo of picks, max checkboxes. */
+  function valueOf(root, k) {
+    var el = root.querySelector('[name="' + k + '"]:checked') || root.querySelector('#' + CSS.escape(k));
+    return el ? el.value : "";
+  }
+  function logic(root) {
+    var shows = [].slice.call(root.querySelectorAll("[data-show]"));
+    var hides = [].slice.call(root.querySelectorAll("[data-hide-opts]"));
+    var echoes = [].slice.call(root.querySelectorAll("[data-echo]"));
+    var maxes = [].slice.call(root.querySelectorAll("[data-max]"));
+    if (!shows.length && !hides.length && !echoes.length && !maxes.length) return;
+    function run() {
+      shows.forEach(function (w) {
+        var c = w.getAttribute("data-show").split("|");
+        var on = valueOf(root, c[0]) === c[1];
+        w.classList.toggle(HIDDEN, !on);
+        w.querySelectorAll("input, textarea, select").forEach(function (el) { el.disabled = !on; });
+      });
+      hides.forEach(function (w) {
+        var c = w.getAttribute("data-hide-opts").split("|");
+        var off = valueOf(root, c[0]) === c[1];
+        var idx = c[2].split(",").map(Number);
+        var sel = w.querySelector("select");
+        var real = [].filter.call(sel.options, function (o) { return o.value !== ""; });
+        real.forEach(function (o, i) {
+          var gone = off && idx.indexOf(i) > -1;
+          o.hidden = gone;
+          o.disabled = gone;
+          if (gone && o.selected) sel.value = "";
+        });
+      });
+      echoes.forEach(function (e) {
+        var grp = root.querySelector('[id^="' + e.getAttribute("data-echo") + '-"]');
+        var box = grp && grp.closest(".checkbox-group");
+        var picked = box ? [].filter.call(box.querySelectorAll("input:checked"), function (c) { return true; }).map(function (c) { return c.getAttribute("data-name"); }) : [];
+        e.textContent = picked.length ? "You picked: " + picked.join(", ") : "";
+      });
+      maxes.forEach(function (w) {
+        var max = +w.getAttribute("data-max");
+        var boxes = [].slice.call(w.querySelectorAll('input[type="checkbox"]'));
+        var full = boxes.filter(function (b) { return b.checked; }).length >= max;
+        boxes.forEach(function (b) {
+          b.disabled = full && !b.checked;
+          var lab = b.closest("label");
+          if (lab) lab.style.opacity = b.disabled ? "0.4" : "";
+        });
+      });
+    }
+    root.addEventListener("change", run);
+    root.addEventListener("portal:logic", run);
+    run();
   }
 
   document.addEventListener(
@@ -691,22 +862,19 @@
           document.head.appendChild(st);
         }
         box.className = "";
-        var th = 'class="portal_style-paragraph" style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;opacity:0.7"';
-        box.innerHTML = '<div style="display:flex;justify-content:space-between;gap:1rem;padding:0 0 0.5rem;margin-bottom:0.75rem;border-bottom:2px solid currentColor"><div ' + th + ">Task Name</div><div " + th + ">Date Created</div></div>" + order.map(function (k) {
+        box.innerHTML = '<div class="request_head"><div class="request_name is-label">Task Name</div><div class="request_date is-label">Date Created</div><div class="request_date is-label">Due Date</div></div>' + order.map(function (k) {
           var g = groups[k];
           var c = /^#[0-9a-f]{3,8}$/i.test(g.color) ? g.color : "#87909e";
           var hx = c.length === 4 ? c.replace(/([0-9a-f])/gi, "$1$1").slice(1) : c.slice(1, 7);
           var lum = (parseInt(hx.slice(0, 2), 16) * 299 + parseInt(hx.slice(2, 4), 16) * 587 + parseInt(hx.slice(4, 6), 16) * 114) / 1000;
           var fg = lum > 160 ? "#1a1a1a" : "#fff";
           var done = g.type === "closed" || g.type === "done";
-          return '<details' + (done ? "" : " open") + ' style="margin-bottom:1.25rem">' +
-            '<summary style="cursor:pointer;display:flex;align-items:center;gap:0.5rem;padding:0.25rem 0;list-style:none"><span class="rq-chev">' + arrowSvg(ARROWS["\u203a"]) + '</span>' +
-            '<span class="portal_style-paragraph" style="padding:0.2rem 0.65rem;border-radius:999px;background:' + c + ';color:' + fg + ';font-size:0.8rem;text-transform:uppercase;letter-spacing:0.04em">' + esc(g.name) + "</span>" +
-            '<span class="portal_style-paragraph" style="opacity:0.7">' + g.items.length + "</span></summary>" +
+          return '<details class="request_group"' + (done ? "" : " open") + '>' +
+            '<summary class="request_summary"><span class="rq-chev">' + arrowSvg(ARROWS["\u203a"]) + '</span>' +
+            '<span class="request_pill" style="background:' + c + ';color:' + fg + '">' + esc(g.name) + "</span>" +
+            '<span class="request_count">' + g.items.length + "</span></summary>" +
             g.items.map(function (t) {
-              return '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:1rem;padding:0.75rem 0;border-bottom:1px solid rgba(0,0,0,0.1)">' +
-                '<div class="portal_style-paragraph">' + esc(t.name) + "</div>" +
-                '<div class="portal_style-paragraph" style="flex:none;font-size:0.8rem;opacity:0.7;white-space:nowrap">' + day(t.created) + "</div></div>";
+              return '<div class="request_row"><div class="request_name">' + esc(t.name) + '</div><div class="request_date">' + day(t.created) + '</div><div class="request_date">' + (t.due ? day(t.due) : "—") + "</div></div>";
             }).join("") +
             "</details>";
         }).join("");
@@ -731,16 +899,12 @@
     if (!list || !cards.length) return;
     var st = document.createElement("style");
     st.textContent =
-      ".style-card_meta{display:flex;justify-content:space-between;align-items:center;gap:.75rem}" +
-      ".style-card_actions{display:flex;gap:.375rem;flex:none}" +
-      ".style-pick{display:inline-flex;align-items:center;justify-content:center;width:2rem;height:2rem;border-radius:999px;border:2px solid currentColor;cursor:pointer;position:relative;transition:background-color .15s,color .15s}" +
-      ".style-pick input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}" +
+      ".style-pick{transition:background-color .15s,color .15s}.style-pick input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}" +
       ".style-pick:has(input:focus-visible){outline:2px solid var(--input-accent);outline-offset:2px}" +
       ".style-pick.is-love:has(input:checked){background:var(--_color-modes---bg-accent-3,#2d645f);border-color:var(--_color-modes---bg-accent-3,#2d645f);color:#fff}" +
       ".style-pick.is-dislike:has(input:checked){background:var(--_color-modes---text,#142823);border-color:var(--_color-modes---text,#142823);color:#fff}" +
       "[data-style-card][data-pick=love]{border-color:var(--_color-modes---bg-accent-3,#2d645f);box-shadow:0 0 0 2px var(--_color-modes---bg-accent-3,#2d645f)}" +
       "[data-style-card][data-pick=dislike] .style-card_images{opacity:.45;filter:grayscale(1)}" +
-      ".style-picks{display:flex;flex-wrap:wrap;gap:.75rem;margin:.75rem 0 1rem}" +
       ".style-picks figure{margin:0;width:4.5rem;font-size:.75rem;line-height:1.2}" +
       ".style-picks img{width:100%;aspect-ratio:5/7;object-fit:cover;border-radius:.25rem;display:block;margin-bottom:.25rem}" +
       ".style-guard{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}";
@@ -910,7 +1074,7 @@
             (x.rationale ? '<div class="portal_style-paragraph">' + esc(x.rationale) + "</div>" : "") +
             (kw.length ? '<div class="portal_style-paragraph"><strong>Keywords:</strong> ' + esc(kw.join(", ")) + "</div>" : "");
           card.querySelector("input").addEventListener("change", function () {
-            choiceP = callFunction("save-logo-choice", { token: portal.token, option_id: x.id }).catch(function () {});
+            choiceP = callFunction("save-logo-choice", { token: portal.token, purchase_id: portal.purchaseId, option_id: x.id }).catch(function () {});
           });
           list.appendChild(card);
         });
@@ -923,7 +1087,7 @@
         nw.querySelector("[data-logo-clear]").addEventListener("click", function (e) {
           e.preventDefault();
           list.querySelectorAll("input").forEach(function (r) { r.checked = false; });
-          choiceP = callFunction("save-logo-choice", { token: portal.token, clear: true }).catch(function () {});
+          choiceP = callFunction("save-logo-choice", { token: portal.token, purchase_id: portal.purchaseId, clear: true }).catch(function () {});
         });
         F.logos = {
           id: "logos", title: "Logo Options", root: logo, snap: {}, quiet: true, update: function () {},
@@ -963,6 +1127,7 @@
       var el = document.createElement("div");
       el.className = HIDDEN;
       el.setAttribute("data-panel", id);
+      cfg = expand(cfg, Math.max(1, (d.qty || {})[id.replace(/^addon-/, "")] || 1));
       el.innerHTML = panelHtml(id, cfg);
       host.appendChild(el);
       P[id] = [el];
@@ -974,10 +1139,28 @@
       var rel = document.createElement("div");
       rel.className = HIDDEN;
       rel.setAttribute("data-panel", "requests");
-      rel.innerHTML = '<h2 class="portal_style-h1">Make a Request</h2>' + SPACER + '<div class="layout_app-content" style="max-width:44rem"><div class="layout_app-grid"><div class="layout_foundations-wrap" style="background-color:#fff">' + (rq.form_url
+      rel.innerHTML = '<h2 class="portal_style-h1">Make a Request</h2>' + SPACER + (rq.form_url
+        ? '<div class="portal_style-paragraph is-light" style="max-width:44rem;margin-bottom:0.75rem;font-weight:300;font-size:var(--_typography---paragraph-size--small)">Need a teammate to submit requests? Share the form link — it works on its own, without portal access.</div>' +
+          '<div class="flex-horizontal-1rem" style="gap:0.5rem;margin-bottom:2rem"><a class="button is-tertiary" href="' + esc(rq.form_url) + '" target="_blank" rel="noopener">Open form in new tab</a><a role="button" href="#" data-rq-copy class="button is-tertiary">Copy form link</a></div>'
+        : "") + '<div class="layout_app-content" style="max-width:44rem"><div class="layout_app-grid"><div class="layout_foundations-wrap" style="background-color:#fff">' + (rq.form_url
         ? '<iframe class="clickup-embed clickup-dynamic-height" src="' + esc(rq.form_url) + '" width="100%" height="900" style="border:0;background:transparent" title="Design request form"></iframe>'
         : '<div class="portal_style-paragraph">The request form is coming soon.</div>') + "</div></div></div>";
       host.appendChild(rel);
+      var cp = rel.querySelector("[data-rq-copy]");
+      if (cp) cp.addEventListener("click", function (e) {
+        e.preventDefault();
+        var done = function () { cp.textContent = "Link copied"; setTimeout(function () { cp.textContent = "Copy form link"; }, 2000); };
+        var fallback = function () {
+          var ta = document.createElement("textarea");
+          ta.value = rq.form_url;
+          ta.style.cssText = "position:fixed;opacity:0";
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand("copy"); done(); } catch (x) {}
+          ta.remove();
+        };
+        if (navigator.clipboard) navigator.clipboard.writeText(rq.form_url).then(done, fallback); else fallback();
+      });
       if (rq.drive_url) {
         var w9 = document.querySelector('[data-hub="w9"]') || document.querySelector('.portal_hub-item[href*="W9"]');
         if (w9) {
@@ -1031,10 +1214,107 @@
     if (firstId) route(firstId);
   }
 
+  /* ---------- purchases nav: each project purchase holds its own forms ---------- */
+  function purchaseUrl(id) {
+    return window.location.pathname + "?p=" + encodeURIComponent(id) + window.location.hash;
+  }
+  function purchaseTitle(row, p, brand) {
+    var t = row.querySelector("[data-hub-title]");
+    if (!t) return;
+    var n = (p.addons || []).length;
+    var pkg = p.name + (n ? " + " + n + " Add-On" + (n > 1 ? "s" : "") : "");
+    t.innerHTML = '<span class="purchase_brand">' + esc(brand || pkg) + "</span>" +
+      (brand ? '<span class="purchase_pkg">' + esc(pkg) + "</span>" : "");
+  }
+  function nestUnder(row, items) {
+    var group = document.createElement("div");
+    group.className = "purchase_group";
+    row.parentNode.insertBefore(group, row);
+    group.appendChild(row);
+    if (!items.length) return;
+    var nest = document.createElement("div");
+    nest.className = "purchase_nested";
+    items.forEach(function (el) { nest.appendChild(el); });
+    group.appendChild(nest);
+  }
+  function purchaseNav(d) {
+    var list = document.querySelector('[data-hub-list="purchases"]');
+    var purchases = d.purchases || [];
+    if (!list || !purchases.length) return;
+    if (!document.getElementById("pn-style")) {
+      var st = document.createElement("style");
+      st.id = "pn-style";
+      st.textContent =
+        ".purchase_row>*{grid-column:1}" +
+        ".purchase_row [data-hub-title]{display:block;font-family:var(--_typography---default);font-weight:700;font-size:var(--_typography---heading-size--xsmall);line-height:100%;letter-spacing:0}" +
+        ".purchase_row [data-hub-meta]{margin:0;font-size:var(--_typography---paragraph-size--2xsmall);font-weight:300;line-height:135%;color:var(--_color-modes---bg)}" +
+        "[data-purchase-link]{cursor:pointer}[data-purchase-link] [data-hub-title]{color:var(--_color-modes---bg-accent-1)}" +
+        "[data-purchase-link]:hover .purchase_brand{text-decoration:underline}" +
+        ".purchase_group>.purchase_row{padding-bottom:0}" +
+        ".purchase_nested .portal_hub-item{flex-wrap:wrap;align-items:baseline;justify-content:space-between;column-gap:.5rem;row-gap:0;padding:.4375rem .625rem;border-radius:.375rem;text-decoration:none;transition:background-color .2s}" +
+        ".purchase_nested .portal_hub-item:hover{background-color:var(--_color-modes---bg-accent-3)}" +
+        ".purchase_nested .portal_style-nav-item{flex:0 1 auto;min-width:0;font-size:var(--_typography---paragraph-size--xsmall);font-weight:400;line-height:125%}" +
+        ".purchase_nested .portal_style-paragraph{flex:none;margin:0;font-size:var(--_typography---paragraph-size--2xsmall);font-weight:300;line-height:125%;color:var(--_color-modes---bg);white-space:nowrap}" +
+        ".purchase_nested .portal_hub-item.is-active{background-color:var(--_color-modes---bg);color:var(--_color-modes---text)}" +
+        ".purchase_nested .portal_hub-item.is-active .portal_style-nav-item{font-weight:700}" +
+        ".purchase_nested .portal_hub-item.is-active .portal_style-paragraph{font-weight:600;color:var(--_color-modes---text)}";
+      document.head.appendChild(st);
+    }
+    var rows = [].slice.call(list.children).filter(function (el) { return el.classList.contains("portal_hub-item"); });
+    var currentRow = null;
+    rows.forEach(function (row, i) {
+      var p = purchases[i];
+      if (!p) return;
+      row.setAttribute("data-purchase-id", p.id);
+      row.classList.add("purchase_row");
+      purchaseTitle(row, p, p.brand);
+      if (p.id === portal.purchaseId) {
+        currentRow = row;
+        row.classList.add("is-active");
+        row.setAttribute("aria-current", "true");
+      } else if (p.project) {
+        row.setAttribute("data-purchase-link", "");
+        row.setAttribute("role", "link");
+        row.tabIndex = 0;
+        var ar = document.createElement("span");
+        ar.className = "purchase_arrow";
+        ar.setAttribute("aria-hidden", "true");
+        ar.innerHTML = arrowSvg(ARROWS["\u2192"]);
+        row.appendChild(ar);
+        var go = function () { saveDirty(true); window.location.assign(purchaseUrl(p.id)); };
+        row.addEventListener("click", go);
+        row.addEventListener("keydown", function (e) { if (e.key === "Enter") go(); });
+      }
+    });
+    var planRow = null;
+    if (d.requests) {
+      rows.forEach(function (row, i) {
+        var p = purchases[i];
+        if (!planRow && p && !p.project && p.paid_at === d.requests.since) planRow = row;
+      });
+    }
+    var rqItems = ["requests", "all-requests"].map(function (id) { return document.querySelector('.portal_hub-item[data-tab="' + id + '"]'); })
+      .filter(function (el) { return el && !el.classList.contains(HIDDEN); });
+    if (planRow) nestUnder(planRow, rqItems);
+    if (!currentRow) return;
+    var ids = ["workbook", "logos", "website"].concat(Object.keys(F).filter(function (k) { return k.indexOf("addon-") === 0; }));
+    nestUnder(currentRow, ids.map(function (id) { return document.querySelector('.portal_hub-item[data-tab="' + id + '"]'); })
+      .filter(function (el) { return el && !el.classList.contains(HIDDEN); }));
+    var brandInput = document.querySelector('[data-panel="workbook"] [name="Brand-Name"], [data-panel="workbook"] #Brand-Name');
+    if (brandInput && portal.purchase) {
+      brandInput.addEventListener("input", function () {
+        purchaseTitle(currentRow, portal.purchase, brandInput.value.trim());
+      });
+    }
+  }
+
   document.addEventListener("portal:ready", function (e) {
     var d = e.detail || {};
     if (portal.state === "invalid" || portal.state === "error") return;
-    if (!built) setup(d);
+    if (!built) {
+      setup(d);
+      setTimeout(function () { purchaseNav(d); }, 0);
+    }
     ORDER.forEach(function (id) {
       var f = F[id];
       populate(f, portal.answers);
@@ -1051,6 +1331,10 @@
 
   /* ---------- PDF + export ---------- */
   function txt(el) { return el.textContent.replace(/\s+/g, " ").trim(); }
+  function currentBrand() {
+    var input = document.querySelector('[data-panel="workbook"] [name="Brand-Name"], [data-panel="workbook"] #Brand-Name');
+    return (input && input.value.trim()) || (portal.purchase && portal.purchase.brand) || "";
+  }
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
@@ -1073,7 +1357,7 @@
         chosen = null;
       }
       sec.querySelectorAll(".portal_style-h3, .portal_style-h4, .form_label, .portal_style-paragraph, .scale-row, [data-style-picks], input, textarea, select").forEach(function (el) {
-        if (el.closest("[data-style-step]")) return;
+        if (el.closest('[data-style-step], [data-wb-step="cover"], .data-step-question.is-hidden')) return;
         if (el.hasAttribute("data-style-picks")) {
           flush();
           var pk = styleCards.picks ? styleCards.picks() : { love: [], dislike: [] };
@@ -1154,8 +1438,9 @@
       ".pdf-break{page-break-before:always;break-before:page;height:0}" +
       "</style>";
     var name = (portal.client && portal.client.name) || "";
+    var brand = currentBrand();
     var h = css + '<div class="p"><p class="sub">Say When Design Studio</p><h1>' + esc(f.title) + "</h1>";
-    h += '<p class="sub">' + (name ? esc(name) + "<br>" : "") + "Completed " +
+    h += '<p class="sub">' + (brand ? "<strong>" + esc(brand) + "</strong><br>" : "") + (name ? esc(name) + "<br>" : "") + "Completed " +
       new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }) + "</p>";
     var first = true;
     var items = itemsOf(f);
@@ -1228,7 +1513,7 @@
     btn.textContent = "Preparing your PDF...";
     loadPdfLib()
       .then(function () {
-        var slug = ((portal.client && portal.client.name) || "client").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+        var slug = (currentBrand() || (portal.client && portal.client.name) || "client").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
         return window.html2pdf().set(pdfOptions(f.title.replace(/\s+/g, "-") + "-" + slug + ".pdf", 0.95)).from(pdfDoc(f)).save();
       })
       .catch(function () {
@@ -1240,7 +1525,7 @@
       });
   });
 
-  window.addEventListener("hashchange", load);
+  window.addEventListener("hashchange", function () { location.reload(); });
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", load);
