@@ -7,6 +7,7 @@
   var HIDDEN = "is-hidden";
   var HTML2PDF = "https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js";
   var SAVE_DELAY = 3000;
+  var CHECKOUT_URL = (script && script.getAttribute("data-checkout-url")) || "https://saywhen-checkout.hannah-8a1.workers.dev/";
 
   var portal = (window.SayWhenPortal = { token: null, client: null, answers: {}, state: null, purchaseId: null, purchase: null });
   var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -1134,6 +1135,85 @@
       F[id] = { id: id, title: cfg.title, root: el, snap: {} };
       if (prev) prev = hubItem(id, cfg, prev);
     });
+    if (d.website_offer && d.website_offer.options.length && prev) {
+      var wo = d.website_offer;
+      var wTitle = wo.has_website ? "Add to Your Website" : "Add a Website";
+      var wel = document.createElement("div");
+      wel.className = HIDDEN;
+      wel.setAttribute("data-panel", "add-website");
+      wel.innerHTML = '<h2 class="portal_style-h1">' + wTitle + "</h2>" + SPACER +
+        '<div class="layout_app-content" style="max-width:44rem"><div class="layout_app-grid"><div class="layout_foundations-wrap">' +
+        '<div class="portal_style-paragraph">' + (wo.has_website
+          ? "Add pages or features to your website. After checkout, any new forms show up here in your portal."
+          : "Websites are built in Webflow on your new brand: $500 for the landing page, $250 for each extra page. After checkout, the Website Foundations form shows up here in your portal.") + "</div>" +
+        (/[?&]checkout=done/.test(location.search) ? '<div class="portal_style-paragraph"><strong>Thank you! Your payment went through.</strong> Your new forms can take a few minutes to appear. Refresh this page to check.</div>' : "") +
+        SPACER + '<div data-web-options class="flex-vertical-1-rem"></div>' + SPACER +
+        '<div class="portal_style-h4" data-web-total></div>' + SPACER +
+        '<div class="flex-horizontal-1rem" style="gap:0.5rem"><a role="button" href="#" data-web-checkout class="button w-button">Continue to checkout</a></div>' +
+        '<div data-web-status class="portal_style-paragraph"></div></div></div></div>';
+      host.appendChild(wel);
+      P["add-website"] = [wel];
+      var wList = wel.querySelector("[data-web-options]");
+      wo.options.forEach(function (o) {
+        var row = document.createElement("label");
+        row.className = "foundations_checkbox-field";
+        row.style.cssText = "display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap";
+        row.innerHTML = '<input type="checkbox" class="radio-button" value="' + esc(o.key) + '"' + (o.key === "website" ? " checked" : "") + ">" +
+          '<span class="foundations_checkbox-label">' + esc(o.name) + " · $" + o.price.toLocaleString() + esc(o.unit || "") + (o.note ? " (" + esc(o.note) + ")" : "") + "</span>" +
+          (o.maxQty ? '<input type="number" min="1" max="' + o.maxQty + '" value="1" class="form_input w-input" data-web-qty style="width:5rem;margin:0" aria-label="How many">' : "");
+        wList.appendChild(row);
+      });
+      var wBoxes = [].slice.call(wList.querySelectorAll('input[type="checkbox"]'));
+      var wSite = wBoxes.filter(function (b) { return b.value === "website"; })[0];
+      var wQty = function (b) {
+        var n = b.parentNode.querySelector("[data-web-qty]");
+        return n ? Math.min(Math.max(parseInt(n.value, 10) || 1, 1), parseInt(n.max, 10) || 1) : 1;
+      };
+      var wRefresh = function () {
+        if (wSite && wBoxes.some(function (b) { return b.checked && b !== wSite; })) wSite.checked = true;
+        var total = 0;
+        wBoxes.forEach(function (b) {
+          var o = wo.options.filter(function (x) { return x.key === b.value; })[0];
+          if (b.checked && !o.note) total += o.price * wQty(b);
+        });
+        wel.querySelector("[data-web-total]").textContent = "Total today: $" + total.toLocaleString();
+      };
+      wList.addEventListener("change", wRefresh);
+      wList.addEventListener("input", function (e) {
+        if (e.target.hasAttribute("data-web-qty")) { e.target.parentNode.querySelector('input[type="checkbox"]').checked = true; wRefresh(); }
+      });
+      wRefresh();
+      var wBtn = wel.querySelector("[data-web-checkout]");
+      var wStatus = wel.querySelector("[data-web-status]");
+      wBtn.addEventListener("click", function (e) {
+        e.preventDefault();
+        if (wBtn.getAttribute("aria-disabled") === "true") return;
+        var picked = wBoxes.filter(function (b) { return b.checked; });
+        if (!picked.length) { wStatus.textContent = "Choose at least one item."; return; }
+        var qty = {};
+        picked.forEach(function (b) { if (wQty(b) > 1) qty[b.value] = wQty(b); });
+        wBtn.setAttribute("aria-disabled", "true");
+        wBtn.style.opacity = ".55";
+        wStatus.textContent = "Starting checkout…";
+        fetch(CHECKOUT_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ upgrade: portal.purchaseId, token: portal.token, email: wo.email, addons: picked.map(function (b) { return b.value; }), qty: qty }),
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (r) {
+            if (!r.url) throw new Error(r.error || "No checkout link");
+            window.location.assign(r.url);
+          })
+          .catch(function (err) {
+            console.error("Say When portal: checkout", err);
+            wStatus.textContent = "Couldn't start checkout. Please try again.";
+            wBtn.removeAttribute("aria-disabled");
+            wBtn.style.opacity = "";
+          });
+      });
+      prev = hubItem("add-website", { title: wTitle, sub: "Shop" }, prev);
+    }
     if (d.requests) {
       var rq = d.requests;
       var rel = document.createElement("div");
@@ -1210,7 +1290,8 @@
       try { engine(F[id]); } catch (err) { console.error("Say When portal: form " + id, err); }
     });
     swapArrows(document.querySelector("[data-portal-hub]"));
-    var firstId = d.requests ? "requests" : forms.indexOf("workbook") > -1 ? "workbook" : forms[0] || "";
+    var firstId = P["add-website"] && /[?&]checkout=/.test(location.search) ? "add-website"
+      : d.requests ? "requests" : forms.indexOf("workbook") > -1 ? "workbook" : forms[0] || "";
     if (firstId) route(firstId);
   }
 
@@ -1297,7 +1378,7 @@
       .filter(function (el) { return el && !el.classList.contains(HIDDEN); });
     if (planRow) nestUnder(planRow, rqItems);
     if (!currentRow) return;
-    var ids = ["workbook", "logos", "website"].concat(Object.keys(F).filter(function (k) { return k.indexOf("addon-") === 0; }));
+    var ids = ["workbook", "logos", "website"].concat(Object.keys(F).filter(function (k) { return k.indexOf("addon-") === 0; }), ["add-website"]);
     nestUnder(currentRow, ids.map(function (id) { return document.querySelector('.portal_hub-item[data-tab="' + id + '"]'); })
       .filter(function (el) { return el && !el.classList.contains(HIDDEN); }));
     var brandInput = document.querySelector('[data-panel="workbook"] [name="Brand-Name"], [data-panel="workbook"] #Brand-Name');
