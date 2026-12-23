@@ -1169,16 +1169,25 @@
         var n = b.parentNode.querySelector("[data-web-qty]");
         return n ? Math.min(Math.max(parseInt(n.value, 10) || 1, 1), parseInt(n.max, 10) || 1) : 1;
       };
+      var wOpt = function (b) { return wo.options.filter(function (x) { return x.key === b.value; })[0]; };
       var wRefresh = function () {
         if (wSite && wBoxes.some(function (b) { return b.checked && b !== wSite; })) wSite.checked = true;
-        var total = 0;
+        var total = 0, renews = "";
         wBoxes.forEach(function (b) {
-          var o = wo.options.filter(function (x) { return x.key === b.value; })[0];
-          if (b.checked && !o.note) total += o.price * wQty(b);
+          var o = wOpt(b);
+          if (!b.checked || (o.note && !o.every)) return;
+          total += o.price * wQty(b);
+          if (o.every) renews = ", then $" + o.price.toLocaleString() + " every " + o.every;
         });
-        wel.querySelector("[data-web-total]").textContent = "Total today: $" + total.toLocaleString();
+        wel.querySelector("[data-web-total]").textContent = "Total today: $" + total.toLocaleString() + renews;
       };
-      wList.addEventListener("change", wRefresh);
+      wList.addEventListener("change", function (e) {
+        var o = e.target.checked && wOpt(e.target);
+        var other = o && o.every && wBoxes.filter(function (b) { return b.checked && b !== e.target && wOpt(b).every && wOpt(b).every !== o.every; })[0];
+        if (other) other.checked = false;
+        wStatus.textContent = other ? "The " + o.name + " and " + wOpt(other).name + " renew on different schedules, so please buy them one at a time." : "";
+        wRefresh();
+      });
       wList.addEventListener("input", function (e) {
         if (e.target.hasAttribute("data-web-qty")) { e.target.parentNode.querySelector('input[type="checkbox"]').checked = true; wRefresh(); }
       });
